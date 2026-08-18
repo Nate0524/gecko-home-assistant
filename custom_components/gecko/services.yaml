@@ -1,0 +1,182 @@
+add_watercare_schedule:
+  name: Add watercare schedule
+  description: Add a new filtration/economy schedule entry to a watercare mode.
+  fields:
+    mode:
+      name: Watercare mode
+      description: Which watercare mode this schedule belongs to.
+      required: true
+      selector:
+        select:
+          options:
+            - "away_from_home"
+            - "standard"
+            - "energy_saving"
+            - "super_energy_saving"
+            - "weekender"
+    schedule_type:
+      name: Schedule type
+      description: Type of period.
+      required: true
+      selector:
+        select:
+          options:
+            - "economy"
+            - "filtration"
+    start_day:
+      name: Start day
+      description: 0=Sunday .. 6=Saturday. For a single day, set start_day == stop_day.
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 6
+          mode: box
+    stop_day:
+      name: Stop day
+      description: 0=Sunday .. 6=Saturday. For a day range (e.g. weekdays), start_day=1, stop_day=5.
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 6
+          mode: box
+    start_time:
+      name: Start time
+      description: Time of day the schedule starts.
+      required: true
+      selector:
+        time:
+    stop_time:
+      name: Stop time
+      description: Time of day the schedule stops.
+      required: true
+      selector:
+        time:
+
+modify_watercare_schedule:
+  name: Modify watercare schedule
+  description: >-
+    Overwrite an existing schedule entry. schedule_number must match an entry
+    already returned by the gecko.get_watercare_schedules event/log -- it identifies
+    the slot to overwrite, this does not add a new entry.
+  fields:
+    mode:
+      name: Watercare mode
+      description: Which watercare mode this schedule belongs to.
+      required: true
+      selector:
+        select:
+          options:
+            - "away_from_home"
+            - "standard"
+            - "energy_saving"
+            - "super_energy_saving"
+            - "weekender"
+    schedule_number:
+      name: Schedule number
+      description: The existing schedule slot to overwrite (from a prior read).
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 31
+          mode: box
+    schedule_type:
+      name: Schedule type
+      required: true
+      selector:
+        select:
+          options:
+            - "economy"
+            - "filtration"
+    start_day:
+      name: Start day
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 6
+          mode: box
+    stop_day:
+      name: Stop day
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 6
+          mode: box
+    start_time:
+      name: Start time
+      required: true
+      selector:
+        time:
+    stop_time:
+      name: Stop time
+      required: true
+      selector:
+        time:
+
+delete_watercare_schedule:
+  name: Delete watercare schedule
+  description: Delete an existing schedule entry.
+  fields:
+    mode:
+      name: Watercare mode
+      required: true
+      selector:
+        select:
+          options:
+            - "away_from_home"
+            - "standard"
+            - "energy_saving"
+            - "super_energy_saving"
+            - "weekender"
+    schedule_number:
+      name: Schedule number
+      description: The existing schedule slot to delete (from a prior read).
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 31
+          mode: box
+    schedule_type:
+      name: Schedule type
+      description: Must match the type of the schedule being deleted.
+      required: true
+      selector:
+        select:
+          options:
+            - "economy"
+            - "filtration"
+
+refresh_watercare_schedules:
+  name: Refresh watercare schedules
+  description: >-
+    Re-read all watercare schedules from the spa and log them (check Home Assistant
+    logs at INFO level for "custom_components.gecko" to see the current list -- also
+    updates sensor.gruffspa_watercare_schedules' attributes).
+
+set_rf_channel:
+  name: Set RF channel
+  description: Change the RF channel used between the in.touch2 module and the spa pack. Rarely needed -- only useful if seeing interference.
+  fields:
+    channel:
+      name: Channel
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+
+rename_intouch:
+  name: Rename in.touch2 module
+  description: Rename the in.touch2 WiFi module (cosmetic, shown in the official app).
+  fields:
+    name:
+      name: New name
+      required: true
+      selector:
+        text:
