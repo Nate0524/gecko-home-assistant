@@ -186,34 +186,44 @@ async def _async_handle_rename(hass: HomeAssistant, call: ServiceCall) -> None:
 
 
 def async_register_gecko_services(hass: HomeAssistant) -> None:
-    """Register the watercare/channel/rename services once."""
+    """Register the watercare/channel/rename services once.
+
+    NOTE: each handler MUST be a real `async def` function passed directly to
+    async_register -- wrapping an async call in a plain `lambda` (`lambda call:
+    some_async_fn(call)`) is a classic bug: the lambda is a *sync* callable that
+    returns a coroutine object, which Home Assistant's service dispatcher never
+    awaits (it only awaits handlers it detects as coroutine functions via
+    asyncio.iscoroutinefunction). The service call still reports success, but the
+    handler body silently never runs -- confirmed via
+    "RuntimeWarning: coroutine '...' was never awaited" in the logs.
+    """
     if hass.services.has_service(DOMAIN, "add_watercare_schedule"):
         return  # already registered by an earlier config entry load
 
-    hass.services.async_register(
-        DOMAIN, "add_watercare_schedule",
-        lambda call: _async_handle_add_schedule(hass, call),
-    )
-    hass.services.async_register(
-        DOMAIN, "modify_watercare_schedule",
-        lambda call: _async_handle_modify_schedule(hass, call),
-    )
-    hass.services.async_register(
-        DOMAIN, "delete_watercare_schedule",
-        lambda call: _async_handle_delete_schedule(hass, call),
-    )
-    hass.services.async_register(
-        DOMAIN, "refresh_watercare_schedules",
-        lambda call: _async_handle_refresh_schedules(hass, call),
-    )
-    hass.services.async_register(
-        DOMAIN, "set_rf_channel",
-        lambda call: _async_handle_set_channel(hass, call),
-    )
-    hass.services.async_register(
-        DOMAIN, "rename_intouch",
-        lambda call: _async_handle_rename(hass, call),
-    )
+    async def _add_schedule_handler(call: ServiceCall) -> None:
+        await _async_handle_add_schedule(hass, call)
+
+    async def _modify_schedule_handler(call: ServiceCall) -> None:
+        await _async_handle_modify_schedule(hass, call)
+
+    async def _delete_schedule_handler(call: ServiceCall) -> None:
+        await _async_handle_delete_schedule(hass, call)
+
+    async def _refresh_schedules_handler(call: ServiceCall) -> None:
+        await _async_handle_refresh_schedules(hass, call)
+
+    async def _set_channel_handler(call: ServiceCall) -> None:
+        await _async_handle_set_channel(hass, call)
+
+    async def _rename_handler(call: ServiceCall) -> None:
+        await _async_handle_rename(hass, call)
+
+    hass.services.async_register(DOMAIN, "add_watercare_schedule", _add_schedule_handler)
+    hass.services.async_register(DOMAIN, "modify_watercare_schedule", _modify_schedule_handler)
+    hass.services.async_register(DOMAIN, "delete_watercare_schedule", _delete_schedule_handler)
+    hass.services.async_register(DOMAIN, "refresh_watercare_schedules", _refresh_schedules_handler)
+    hass.services.async_register(DOMAIN, "set_rf_channel", _set_channel_handler)
+    hass.services.async_register(DOMAIN, "rename_intouch", _rename_handler)
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
     """Migrate old entry."""
