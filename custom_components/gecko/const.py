@@ -4,6 +4,7 @@ import json
 import pathlib
 
 from geckolib import VERSION as GECKOLIB_VERSION
+from geckolib.driver.protocol.watercare import GeckoScheduleType, GeckoWaterCareId
 
 # Base component constants, some loaded directly from the manifest
 _LOADER_PATH = pathlib.Path(__loader__.path)
@@ -59,6 +60,28 @@ CONF_CLIENT_ID = "clientid"
 
 # Defaults
 DEFAULT_NAME = DOMAIN
+
+# Watercare mode / schedule-type name<->id maps, shared by the watercare
+# schedule services (__init__.py) and the watercare schedules sensor
+# (sensor.py) so the two stay in sync from a single source of truth.
+MODE_NAME_TO_ID = {
+    "away_from_home": GeckoWaterCareId.AWAY_FROM_HOME,
+    "standard": GeckoWaterCareId.STANDARD,
+    "energy_saving": GeckoWaterCareId.ENERGY_SAVING,
+    "super_energy_saving": GeckoWaterCareId.SUPER_ENERGY_SAVING,
+    "weekender": GeckoWaterCareId.WEEKENDER,
+}
+SCHEDULE_TYPE_NAME_TO_ID = {
+    "economy": GeckoScheduleType.ECONOMY,
+    "filtration": GeckoScheduleType.FILTRATION,
+}
+
+# Dispatcher signal fired after an add/modify/delete/refresh watercare
+# schedule service call completes successfully, so the watercare schedules
+# sensor can refresh immediately instead of waiting for its next scheduled
+# poll. Declared once here (rather than duplicated as a literal in both
+# __init__.py and sensor.py) so the two can never drift out of sync.
+SIGNAL_WATERCARE_SCHEDULES_UPDATED = f"{DOMAIN}_watercare_schedules_updated"
 
 
 STARTUP_MESSAGE = f"""
