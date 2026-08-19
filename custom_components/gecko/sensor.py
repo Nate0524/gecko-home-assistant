@@ -1,6 +1,7 @@
 """Sensor platform for Gecko."""
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -9,13 +10,30 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, SENSOR
+from .const import (
+    DOMAIN,
+    MODE_NAME_TO_ID,
+    SCHEDULE_TYPE_NAME_TO_ID,
+    SENSOR,
+    SIGNAL_WATERCARE_SCHEDULES_UPDATED,
+)
 from .entity import GeckoEntity, GeckoEntityBase
 from .spa_manager import GeckoSpaManager
 
 _LOGGER = logging.getLogger(__name__)
+
+# The watercare schedules sensor has no single geckolib Observable to .watch(),
+# so unlike every other sensor in this module it polls instead of being purely
+# push-driven. Schedules change rarely, so a long interval is fine -- and any
+# CRUD/refresh service call also pokes it via SIGNAL_WATERCARE_SCHEDULES_UPDATED
+# for an immediate update in between polls (see GeckoWatercareSchedulesSensor).
+SCAN_INTERVAL = timedelta(minutes=30)
+
+_WATER_CARE_ID_TO_NAME = {v: k for k, v in MODE_NAME_TO_ID.items()}
+_SCHEDULE_TYPE_ID_TO_NAME = {v: k for k, v in SCHEDULE_TYPE_NAME_TO_ID.items()}
 
 
 async def async_setup_entry(
@@ -81,6 +99,8 @@ async def async_setup_entry(
             sensors.append(
                 GeckoSensor(spaman, entry, spaman.facade.mrsteam.remaining_runtime)
             )
+        if spaman.facade.water_care.is_available:
+            sensors.append(GeckoWatercareSchedulesSensor(spaman, entry))
     async_add_entities(sensors)
     spaman.platform_loaded(SENSOR)
 
@@ -219,6 +239,123 @@ class GeckoErrorTextSensor(GeckoEntityBase, SensorEntity):
         """Notify HA of the change."""
         if self.hass is not None:
             self.async_schedule_update_ha_state(force_refresh=True)
+
+
+class GeckoWatercareSchedulesSensor(GeckoEntityBase, SensorEntity):
+    """Sensor exposing the spa's currently configured watercare schedules.
+
+    Unlike the other sensors in this module, this one has no single geckolib
+    Observable to wrap and `.watch()` for push updates -- it actively fetches
+    the full schedule list itself, so it polls on SCAN_INTERVAL (module level,
+    above) via the standard should_poll/async_update mechanism instead. It
+    additionally listens for SIGNAL_WATERCARE_SCHEDULES_UPDATED so it refreshes
+    right away whenever an add/modify/delete/refresh watercare schedule service
+    call completes, rather than waiting for the next scheduled poll.
+    """
+
+    _attr_icon = "mdi:calendar-clock"
+
+    def __init__(self, spaman: GeckoSpaManager, config_entry: ConfigEntry) -> None:
+        """Initialize the watercare schedules sensor."""
+        super().__init__(
+            spaman,
+            config_entry,
+            f"{spaman.unique_id}-WATERCARE-SCHEDULES",
+            "Watercare schedules",
+            spaman.spa_name,
+        )
+        self._entity_category = EntityCategory.DIAGNOSTIC
+        self._state: int | None = None
+        self._schedules: list[dict[str, Any]] = []
+        self._last_updated: str | None = None
+        self._remove_dispatcher_listener: Callable[[], None] | None = None
+
+    @property
+    def should_poll(self) -> bool:
+        """Poll on SCAN_INTERVAL; there's no backing Observable to push updates."""
+        return True
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number of watercare schedules currently configured."""
+        return self._state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the parsed schedule list plus when it was last fetched."""
+        return {
+            "schedules": self._schedules,
+            "last_updated": self._last_updated,
+        }
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to the schedules-updated signal once added to hass."""
+        await super().async_added_to_hass()
+        self._remove_dispatcher_listener = async_dispatcher_connect(
+            self.hass,
+            SIGNAL_WATERCARE_SCHEDULES_UPDATED,
+            self._async_handle_signal_refresh,
+        )
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Unsubscribe from the schedules-updated signal on removal."""
+        await super().async_will_remove_from_hass()
+        if self._remove_dispatcher_listener is not None:
+            self._remove_dispatcher_listener()
+            self._remove_dispatcher_listener = None
+
+    async def _async_handle_signal_refresh(self) -> None:
+        """Refresh immediately in response to a watercare schedule service call."""
+        await self._async_refresh_schedules()
+        if self.hass is not None:
+            self.async_write_ha_state()
+
+    async def async_update(self) -> None:
+        """Poll the spa for the current watercare schedules."""
+        await self._async_refresh_schedules()
+
+    async def _async_refresh_schedules(self) -> None:
+        """Fetch and parse the watercare schedules from the spa, defensively.
+
+        Everything that can fail -- the spa being unreachable, or the fetch
+        succeeding but returning something the parsing below can't handle
+        (None, an unexpected shape, a schedule missing an expected attribute)
+        -- is caught here, in the same try block, so a bad poll leaves this
+        entity merely unavailable (with a warning logged) rather than raising
+        out of async_update() and disrupting the poll loop.
+        """
+        if not self.spaman.can_use_facade or self.spaman.facade is None:
+            self._attr_available = False
+            return
+        try:
+            schedules = await self.spaman.facade.water_care.async_get_schedules()
+            parsed = [
+                {
+                    "schedule_number": schedule.schedule_number,
+                    "water_care_mode": _WATER_CARE_ID_TO_NAME.get(
+                        schedule.water_care_id, str(schedule.water_care_id)
+                    ),
+                    "schedule_type": _SCHEDULE_TYPE_ID_TO_NAME.get(
+                        schedule.schedule_type, str(schedule.schedule_type)
+                    ),
+                    "start_day": schedule.start_day,
+                    "stop_day": schedule.stop_day,
+                    "start_time": f"{schedule.start_hour:02d}:{schedule.start_minute:02d}",
+                    "stop_time": f"{schedule.stop_hour:02d}:{schedule.stop_minute:02d}",
+                }
+                for schedule in schedules
+            ]
+            self._schedules = parsed
+            self._state = len(parsed)
+            self._last_updated = datetime.now(tz=UTC).isoformat()
+            self._attr_available = True
+        except Exception:  # noqa: BLE001 - defensive: never let a bad poll crash the loop
+            _LOGGER.warning(
+                "Failed to refresh watercare schedules for %s",
+                self.spaman.spa_name,
+                exc_info=True,
+            )
+            self._attr_available = False
 
 
 class GeckoCurrentTemperatureSensor(GeckoSensor):
