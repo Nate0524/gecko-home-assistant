@@ -8,13 +8,10 @@ https://github.com/gazoodle/gecko-home-assistant
 import logging
 import uuid
 
-from geckolib.driver.protocol.watercare import (
-    GeckoScheduleType,
-    GeckoWaterCareId,
-    GeckoWatercareSchedule,
-)
+from geckolib.driver.protocol.watercare import GeckoWatercareSchedule
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
     CONF_CLIENT_ID,
@@ -22,25 +19,14 @@ from .const import (
     CONF_SPA_IDENTIFIER,
     CONF_SPA_NAME,
     DOMAIN,
+    MODE_NAME_TO_ID,
+    SCHEDULE_TYPE_NAME_TO_ID,
+    SIGNAL_WATERCARE_SCHEDULES_UPDATED,
     STARTUP_MESSAGE,
 )
 from .spa_manager import GeckoSpaManager
 
 _LOGGER = logging.getLogger(__name__)
-
-
-
-MODE_NAME_TO_ID = {
-    "away_from_home": GeckoWaterCareId.AWAY_FROM_HOME,
-    "standard": GeckoWaterCareId.STANDARD,
-    "energy_saving": GeckoWaterCareId.ENERGY_SAVING,
-    "super_energy_saving": GeckoWaterCareId.SUPER_ENERGY_SAVING,
-    "weekender": GeckoWaterCareId.WEEKENDER,
-}
-SCHEDULE_TYPE_NAME_TO_ID = {
-    "economy": GeckoScheduleType.ECONOMY,
-    "filtration": GeckoScheduleType.FILTRATION,
-}
 
 
 def _get_spaman(hass: HomeAssistant) -> GeckoSpaManager | None:
@@ -75,6 +61,8 @@ async def _async_handle_add_schedule(hass: HomeAssistant, call: ServiceCall) -> 
         stop_minute=int(call.data["stop_time"].split(":")[1]),
     )
     ok = await spaman.facade.water_care.async_add_schedule(schedule)
+    if ok:
+        async_dispatcher_send(hass, SIGNAL_WATERCARE_SCHEDULES_UPDATED)
     await _notify(
         hass,
         "Gecko Watercare",
@@ -99,6 +87,8 @@ async def _async_handle_modify_schedule(hass: HomeAssistant, call: ServiceCall) 
         stop_minute=int(call.data["stop_time"].split(":")[1]),
     )
     ok = await spaman.facade.water_care.async_modify_schedule(schedule)
+    if ok:
+        async_dispatcher_send(hass, SIGNAL_WATERCARE_SCHEDULES_UPDATED)
     await _notify(
         hass,
         "Gecko Watercare",
@@ -123,6 +113,8 @@ async def _async_handle_delete_schedule(hass: HomeAssistant, call: ServiceCall) 
         stop_minute=0,
     )
     ok = await spaman.facade.water_care.async_delete_schedule(schedule)
+    if ok:
+        async_dispatcher_send(hass, SIGNAL_WATERCARE_SCHEDULES_UPDATED)
     await _notify(
         hass,
         "Gecko Watercare",
@@ -140,6 +132,7 @@ async def _async_handle_refresh_schedules(hass: HomeAssistant, _call: ServiceCal
     schedules = await spaman.facade.water_care.async_get_schedules()
     if not schedules:
         await _notify(hass, "Gecko Watercare Schedules", "No schedules found on the spa.")
+        async_dispatcher_send(hass, SIGNAL_WATERCARE_SCHEDULES_UPDATED)
         return
     mode_names = {v: k for k, v in MODE_NAME_TO_ID.items()}
     lines = []
@@ -157,6 +150,7 @@ async def _async_handle_refresh_schedules(hass: HomeAssistant, _call: ServiceCal
             f"{s.stop_hour:02d}:{s.stop_minute:02d}"
         )
     await _notify(hass, "Gecko Watercare Schedules", "\n\n".join(lines))
+    async_dispatcher_send(hass, SIGNAL_WATERCARE_SCHEDULES_UPDATED)
 
 
 async def _async_handle_set_channel(hass: HomeAssistant, call: ServiceCall) -> None:
